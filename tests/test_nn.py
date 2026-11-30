@@ -43,7 +43,7 @@ def test_outer_has_7_parameters():
     # 7 params -> 2*2 (from Leaf list) + 2 (from single leaf) + 1 (parameter)
     outer = Outer()
     params_in_outer = outer.parameters()
-    assert len(params_in_outer) == 7
+
     # construct list of all params by hand
     # leaves params
     leaves_params = []
@@ -53,8 +53,9 @@ def test_outer_has_7_parameters():
 
     all_params = leaves_params + [outer.a_leaf.param1] + [outer.a_leaf.param2]
     all_params += [outer.parameter]
-    for p in params_in_outer:
-        assert p in all_params
+    expected_ids = {id(p) for p in all_params}
+    assert len(params_in_outer) == 7
+    assert {id(p) for p in params_in_outer} == expected_ids
 
 
 class FakeModule(Module):
@@ -102,7 +103,7 @@ class Tied(Module):
         super().__init__()
         self.leaf = Leaf()
         self.w = self.leaf.param1
-        self.agin = [self.leaf]
+        self.again = [self.leaf]
 
 
 def test_duplicate_params_are_not_returned():

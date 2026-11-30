@@ -1,10 +1,11 @@
 import numpy as np
+from numpy.typing import ArrayLike
 
 from foograd.tensor import Tensor
 
 
 class Parameter(Tensor):
-    def __init__(self, data):
+    def __init__(self, data: ArrayLike) -> None:
         super().__init__(data)
 
     def __repr__(self) -> str:

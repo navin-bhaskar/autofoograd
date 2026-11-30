@@ -182,7 +182,7 @@ Every backward does `grad += ...`. Intermediate tensors are new on each forward 
 w = Tensor([2.0])
 (w * 3).backward()
 (w * 3).backward()
-w.grad   # [6.], not [3.]
+w.grad  # [6.], not [3.]
 ```
 
 The training loop is: `zero_grad()` -> forward -> `backward()` -> update. Accumulation is on purpose: it lets you sum grads over several small batches before one step.
