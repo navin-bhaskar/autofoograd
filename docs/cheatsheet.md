@@ -161,3 +161,35 @@ Same numbers, same reading order (row by row), different row breaks. The backwar
 - `ndarray.data` is a memoryview (it even has `.ndim`), so a missed `_coerce` can half-work instead of failing.
 - `raise ValueError(...)`, not `return ValueError`.
 - A 1-tuple is `(3,)`, not `(,3)`.
+- `np.zeros_like(tensor)` on a Tensor (not `tensor.data`) gives a 0-d **object** array `array(0, dtype=object)`. It even passes `assert_array_equal(grad, [0])` by broadcasting. Use `p.data` or `p.grad`, and assert shape and dtype.
+
+---
+
+## 10. Modules and parameters
+
+- `Parameter` is a `Tensor` subclass with no new behaviour. It only marks "a Module should train this".
+- Ops build plain `Tensor(...)`, so `param * 2` is a `Tensor`, not a `Parameter`. Only the tensors stored on the module count as parameters.
+- `Module.__call__(*args, **kwargs)` just forwards to `forward(*args, **kwargs)`. Don't drop the arguments.
+- `parameters()` walks `vars(self)`: a `Parameter` is added, a `Module` is searched recursively, a list or tuple is checked item by item, and everything else (plain Tensors, ints, the rng) is skipped.
+- Check `Parameter` before `Tensor`: `isinstance(param, Tensor)` is also `True`.
+- **Dedupe shared weights by `id()`**, keeping a list as well as a `seen` set. Otherwise a tied Parameter is updated twice per step. Use `id(p)`, not `p` itself, because an elementwise `__eq__` would break `set`/`in`. Keep the list order stable, since optimizer state is stored per parameter in that order.
+
+### Why `zero_grad()`
+
+Every backward does `grad += ...`. Intermediate tensors are new on each forward pass, but parameters live across iterations, so without zeroing their grads add up:
+
+```python
+w = Tensor([2.0])
+(w * 3).backward()
+(w * 3).backward()
+w.grad   # [6.], not [3.]
+```
+
+The training loop is: `zero_grad()` -> forward -> `backward()` -> update. Accumulation is on purpose: it lets you sum grads over several small batches before one step.
+
+### Testing lessons from this step
+
+- Don't overwrite the list that holds your Parameters with intermediate results, or you lose the handles you wanted to check.
+- Build one loss that touches **every** parameter, e.g. `sum((p**2).sum() for p in params)`, so every expected grad is simply `2 * p.data`.
+- Avoid zeros in test data: `Parameter([0])` has grad `2*0 = 0`, so "the grad was computed" proves nothing for it.
+- Use shapes other than `(1,)`, otherwise a wrong-shaped grad broadcasts and passes.
