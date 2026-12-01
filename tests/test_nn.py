@@ -3,7 +3,7 @@ from unittest.mock import patch
 import numpy as np
 import pytest
 
-from foograd import Linear, Module, Parameter, Tensor
+from foograd import Linear, Module, Parameter, ReLU, Sequential, Tensor
 
 
 class Leaf(Module):
@@ -172,3 +172,90 @@ def test_linear_bias_grad_sums_over_batch():
     np.testing.assert_array_equal(layer.W.grad, np.ones((3, 2)) * 4)
     assert layer.b.grad.shape == (2,)
     np.testing.assert_array_equal(layer.b.grad, [4, 4])
+
+
+def test_relu_forward():
+    relu = ReLU()
+    out = relu(Tensor([[-2, 0, 3], [1, -1, 0.5]]))
+
+    np.testing.assert_array_equal(out.data, [[0, 0, 3], [1, 0, 0.5]])
+
+    # Should not have any paramters
+    params = relu.parameters()
+    assert params == []
+
+
+def test_sequential_basic():
+    rng = np.random.default_rng(seed=0)
+    l1 = Linear(3, 4, rng)
+    l2 = Linear(4, 2, rng)
+    seq = Sequential(l1, ReLU(), l2)
+
+    # Total parameters w1, b1 of first Linear and w2, b2 from second = 4
+    all_parameters = seq.parameters()
+
+    assert len(all_parameters) == 4
+    assert all_parameters[0] is l1.W
+    assert all_parameters[1] is l1.b
+    assert all_parameters[2] is l2.W
+    assert all_parameters[3] is l2.b
+
+    assert sum(p.data.size for p in all_parameters) == 26
+
+
+def test_sequential_forward():
+    rng = np.random.default_rng(seed=0)
+    l1 = Linear(3, 4, rng)
+    l2 = Linear(4, 2, rng)
+    seq = Sequential(l1, ReLU(), l2)
+    x = Tensor(rng.uniform(-1, 1, (5, 3)))
+    out = seq(x)
+
+    # Verify this by calling output manually
+    expected = l2(l1(x).relu())
+
+    np.testing.assert_allclose(out.data, expected.data)
+
+
+def test_sequential_zero_grad():
+    rng = np.random.default_rng(seed=0)
+    l1 = Linear(3, 4, rng)
+    l2 = Linear(4, 2, rng)
+    x = Tensor([[-2, 0, 3], [1, -1, 0.5]])
+    seq = Sequential(l1, ReLU(), l2)
+
+    seq(x).sum().backward()
+
+    assert all(np.any(p.grad != 0) for p in seq.parameters())  # grads really exist
+
+    seq.zero_grad()
+    # all parameters grad should now be zero
+    params = seq.parameters()
+
+    assert len(params) == 4
+    for param in params:
+        np.testing.assert_array_equal(param.grad, np.zeros_like(param.grad))
+
+
+def test_batch_dimension():
+    rng = np.random.default_rng(seed=0)
+
+    l1 = Linear(3, 4, rng)
+    l2 = Linear(4, 2, rng)
+    seq = Sequential(l1, ReLU(), l2)
+
+    x = Tensor(rng.uniform(-1, 1, (5, 3)))  # 5 samples, 3 features
+    assert seq(x).shape == (5, 2)  # still 5 samples, now 2 outputs
+
+
+def test_sequential_repr():
+    l1 = Linear(3, 4)
+    l2 = Linear(4, 2)
+    seq = Sequential(l1, ReLU(), l2)
+
+    out = repr(seq)
+    assert (
+        out
+        == "Sequential(Linear(in_features=3, out_features=4)"
+        + "->ReLU()->Linear(in_features=4, out_features=2))"
+    )

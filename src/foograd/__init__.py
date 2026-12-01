@@ -7,6 +7,8 @@ from .gradcheck import numerical_grads as numerical_grads
 from .nn import Linear as Linear
 from .nn import Module as Module
 from .nn import Parameter as Parameter
+from .nn import ReLU as ReLU
+from .nn import Sequential as Sequential
 from .tensor import Tensor as Tensor
 from .tensor import unbroadcast as unbroadcast
 from .value import Value as Value

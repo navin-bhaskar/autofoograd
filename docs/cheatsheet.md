@@ -193,3 +193,55 @@ The training loop is: `zero_grad()` -> forward -> `backward()` -> update. Accumu
 - Build one loss that touches **every** parameter, e.g. `sum((p**2).sum() for p in params)`, so every expected grad is simply `2 * p.data`.
 - Avoid zeros in test data: `Parameter([0])` has grad `2*0 = 0`, so "the grad was computed" proves nothing for it.
 - Use shapes other than `(1,)`, otherwise a wrong-shaped grad broadcasts and passes.
+
+---
+
+## 11. Linear layer
+
+`out = x @ W + b` with `x` (N, in), `W` (in, out), `b` (out,) -> `out` (N, out).
+
+- **Rows are samples.** The textbook writes `W @ x` with column vectors and `W` (out, in). We use `x @ W` so a whole batch goes through in one matmul. To convert a hand example, transpose everything.
+- No new backward code: matmul + broadcast add already do it.
+
+| gradient | formula | depends on |
+|---|---|---|
+| `b.grad` | `out.grad.sum(axis=0)` | only `out.grad` (copy forward, sum backward) |
+| `W.grad` | `x.T @ out.grad` | the inputs |
+| `x.grad` | `out.grad @ W.T` | the weights |
+
+With `out.sum().backward()` the seed is all ones, so `b.grad == [N, N, ...]`.
+
+### He initialization
+
+Each output sums `in` products, so with unit-variance inputs and weights its variance grows like `in` (std like `sqrt(in)`; 784 inputs -> ~28x bigger). Stacked layers blow up or, if too small, fade to 0. Scale weights by `1/sqrt(in)` to keep variance steady; ReLU zeroes about half its inputs, so He uses `std = sqrt(2 / in)`. Bias starts at zeros.
+
+### Random generators
+
+A `Generator` is a stream: each draw advances it. One seeded `rng` shared by two layers gives them **different** weights (that's what you want in a model). For identical weights, create two generators with the same seed.
+
+### Testing lessons from this step
+
+- Assert the thing the test is named after: a bias-grad test that only checks `W.data.shape` passes even if backward is broken.
+- Gradcheck a layer through **all** its inputs (`x`, `W`, `b`): inside `f`, swap the gradcheck-made tensors onto the layer.
+- Seed the arrays you feed to gradcheck, not just objects whose values you then overwrite.
+- Prove a test has teeth: break the code on purpose (e.g. skip `unbroadcast` for the bias) and watch it fail.
+- Use a non-zero bias in forward tests, otherwise "bias is added" is never checked.
+
+---
+
+## 12. ReLU and Sequential
+
+- `ReLU` has **no parameters**: `max(0, x)` holds nothing to tune. It still shapes training by blocking `out.grad` where `x <= 0`. (PReLU's learned slope would be a Parameter.)
+- Inheriting from `Module` gives a class its **methods**, not its data. Parameters exist only where an `__init__` sets `self.x = Parameter(...)`; `vars(ReLU())` is `{}`.
+- It's a Module so `Sequential` can call every item the same way: `x = layer(x)`.
+- Parameter count of a Linear: `in * out + out`. `Sequential(Linear(3,4), ReLU(), Linear(4,2))` -> 4 tensors, 26 numbers. `Linear(784, 128)` alone is 100,480.
+- Store layers in a **list** (or tuple): `parameters()` walks lists. In a dict they'd be skipped **silently**: forward/backward still run, the optimizer updates nothing.
+- Shapes: rows stay samples throughout; `(N, 3) -> (N, 4) -> ReLU (N, 4) -> (N, 2)`.
+
+### Testing lessons from this step
+
+- A `zero_grad` test must first make grads non-zero (run a backward and assert it), else it passes with a no-op.
+- Gradcheck through ReLU with inputs/weights that include negatives; all-positive data means ReLU never blocks and its backward goes untested. Keep values away from the kink at 0.
+- Check that test data actually exercises the code: a row whose hidden units are all switched off outputs `b2` whatever the weights are, so comparing it proves nothing.
+- Compare against the **same** layer objects; building new ones from a shared rng gives different weights.
+- Test `__repr__`: string bugs (stray `f`, leading separator) are invisible otherwise.

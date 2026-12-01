@@ -73,3 +73,36 @@ class Linear(Module):
 
     def __repr__(self) -> str:
         return f"Linear(in_features={self.in_features}, out_features={self.out_features})"
+
+
+class ReLU(Module):
+    def forward(self, x: Tensor) -> Tensor:
+        return x.relu()
+
+    def __repr__(self) -> str:
+        return "ReLU()"
+
+
+class Sequential(Module):
+    def __init__(self, *layers: Module) -> None:
+        super().__init__()
+        self.layers = list(layers)
+
+    def forward(self, x: Tensor) -> Tensor:
+        temp = x
+        for layer in self.layers:
+            temp = layer(temp)
+        return temp
+
+    def __getitem__(self, key) -> Module:
+        return self.layers[key]
+
+    def __len__(self) -> int:
+        return len(self.layers)
+
+    def __repr__(self) -> str:
+        out = []
+        for layer in self.layers:
+            out.append(repr(layer))
+
+        return f"Sequential({'->'.join(out)})"
