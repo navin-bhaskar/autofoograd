@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 
 from foograd.gradcheck import tensor_gradcheck, tensor_numerical_grads
+from foograd.nn import Linear
 from foograd.tensor import Tensor
 
 
@@ -207,3 +208,19 @@ def test_relu_gradcheck(op_name, shape):
     # Both signs, and well away from the kink at 0 where the numerical slope is 0.5
     a = np.array([-2.0, 1.5, -0.5, 0.5, 2.0, -1.0]).reshape(shape)
     assert tensor_gradcheck(RELU_OPS[op_name], [a])
+
+
+def test_gradcheck_linear():
+    rng = np.random.default_rng(0)
+    lin = Linear(3, 2, rng)
+
+    def func(xs):
+        x, w, b = xs
+        lin.W = w
+        lin.b = b
+        return lin(x)
+
+    x = rng.uniform(0.5, 2.5, (4, 3))
+    w = rng.uniform(0.5, 2.5, (3, 2))
+    b = rng.uniform(0.5, 2.5, (2,))
+    assert tensor_gradcheck(func, [x, w, b])

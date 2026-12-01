@@ -4,6 +4,7 @@ __version__ = "0.1.0"
 
 from .gradcheck import gradcheck as gradcheck
 from .gradcheck import numerical_grads as numerical_grads
+from .nn import Linear as Linear
 from .nn import Module as Module
 from .nn import Parameter as Parameter
 from .tensor import Tensor as Tensor

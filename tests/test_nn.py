@@ -3,7 +3,7 @@ from unittest.mock import patch
 import numpy as np
 import pytest
 
-from foograd import Module, Parameter, Tensor
+from foograd import Linear, Module, Parameter, Tensor
 
 
 class Leaf(Module):
@@ -112,3 +112,63 @@ def test_duplicate_params_are_not_returned():
     assert len(params) == 2
     assert params[0] is t.leaf.param1
     assert params[1] is t.leaf.param2
+
+
+@pytest.fixture
+def linear_obj():
+    yield Linear(4, 5, np.random.default_rng(seed=0))
+
+
+def test_basic_linear(linear_obj):
+    assert linear_obj.W.shape == (4, 5)
+    assert linear_obj.b.shape == (5,)
+
+    np.testing.assert_array_equal(linear_obj.b.data, np.zeros((5,)))
+
+
+def test_linear_has_parameters_of_w_b(linear_obj):
+    parameters = linear_obj.parameters()
+
+    # W and b
+    assert len(parameters) == 2
+
+    assert parameters[0] is linear_obj.W
+    assert parameters[1] is linear_obj.b
+
+
+def test_same_w_on_same_seed_to_rng():
+    lin1 = Linear(2, 3, np.random.default_rng(seed=0))
+    lin2 = Linear(2, 3, np.random.default_rng(seed=0))
+
+    np.testing.assert_array_equal(lin1.W.data, lin2.W.data)
+
+
+def test_linear_he_scale():
+    rng = np.random.default_rng(seed=0)
+    lin = Linear(1000, 50, rng)
+
+    assert lin.W.data.std() == pytest.approx(np.sqrt(2 / 1000), rel=0.05)
+
+
+def test_linear_forward():
+    layer = Linear(3, 2, np.random.default_rng(seed=0))
+
+    # replace w and b to worked out values
+    layer.W = Tensor([[2, -1], [3, 2], [4, 5]])
+    layer.b = Tensor([5, -1])
+
+    out = layer(Tensor([[1, 2, 3], [5, 5, 6], [7, 2, 1]]))
+    np.testing.assert_array_equal(out.data, [[25, 17], [54, 34], [29, 1]])
+
+
+def test_linear_bias_grad_sums_over_batch():
+    layer = Linear(3, 2, np.random.default_rng(seed=0))
+    x = Tensor(np.ones((4, 3)))
+
+    layer(x).sum().backward()
+
+    assert layer.W.data.shape == (3, 2)
+    # out.grad is all ones; b.grad sums it over the 4 rows
+    np.testing.assert_array_equal(layer.W.grad, np.ones((3, 2)) * 4)
+    assert layer.b.grad.shape == (2,)
+    np.testing.assert_array_equal(layer.b.grad, [4, 4])

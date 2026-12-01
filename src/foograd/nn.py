@@ -53,3 +53,23 @@ class Module:
         """Set gradient to zero on all the parameters"""
         for p in self.parameters():
             p.grad = np.zeros_like(p.grad)
+
+
+class Linear(Module):
+    def __init__(
+        self, in_features: int, out_features: int, rng: np.random.Generator | None = None
+    ) -> None:
+        super().__init__()
+        if rng is None:
+            rng = np.random.default_rng()
+
+        self.in_features = in_features
+        self.out_features = out_features
+        self.W = Parameter(rng.normal(size=(in_features, out_features)) * np.sqrt(2 / in_features))
+        self.b = Parameter(np.zeros(out_features))
+
+    def forward(self, x: Tensor) -> Tensor:
+        return x @ self.W + self.b
+
+    def __repr__(self) -> str:
+        return f"Linear(in_features={self.in_features}, out_features={self.out_features})"
