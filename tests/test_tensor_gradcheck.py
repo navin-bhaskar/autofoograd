@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 
 from foograd.gradcheck import tensor_gradcheck, tensor_numerical_grads
+from foograd.nn import Linear, ReLU, Sequential, cross_entropy
 from foograd.tensor import Tensor
 
 
@@ -207,3 +208,53 @@ def test_relu_gradcheck(op_name, shape):
     # Both signs, and well away from the kink at 0 where the numerical slope is 0.5
     a = np.array([-2.0, 1.5, -0.5, 0.5, 2.0, -1.0]).reshape(shape)
     assert tensor_gradcheck(RELU_OPS[op_name], [a])
+
+
+def test_gradcheck_linear():
+    rng = np.random.default_rng(0)
+    lin = Linear(3, 2, rng)
+
+    def func(xs):
+        x, w, b = xs
+        lin.W = w
+        lin.b = b
+        return lin(x)
+
+    x = rng.uniform(0.5, 2.5, (4, 3))
+    w = rng.uniform(0.5, 2.5, (3, 2))
+    b = rng.uniform(0.5, 2.5, (2,))
+    assert tensor_gradcheck(func, [x, w, b])
+
+
+def test_gradcheck_sequential():
+    rng = np.random.default_rng(0)
+    l1 = Linear(3, 4, rng)
+    l2 = Linear(4, 2, rng)
+    seq = Sequential(l1, ReLU(), l2)
+
+    def func(xs):
+        x, w1, b1, w2, b2 = xs
+
+        l1.W = w1
+        l1.b = b1
+
+        l2.W = w2
+        l2.b = b2
+        return seq(x)
+
+    x = rng.uniform(-1.5, 2.5, (4, 3))
+
+    w1 = rng.uniform(-1, 2.5, (3, 4))
+    b1 = rng.uniform(-1, 2.5, (4,))
+
+    w2 = rng.uniform(-1, 2.5, (4, 2))
+    b2 = rng.uniform(-2, 2.5, (2,))
+
+    assert tensor_gradcheck(func, [x, w1, b1, w2, b2])
+
+
+def test_gradcheck_cross_entropy():
+    rng = np.random.default_rng(0)
+    x = rng.uniform(-2, 2, (4, 3))
+    t = np.array([0, 2, 1, 2])
+    assert tensor_gradcheck(lambda xs: cross_entropy(xs[0], t), [x])

@@ -12,3 +12,5 @@ data/
 
 # planning stays local
 PLAN.md
+# editor
+.vscode/
