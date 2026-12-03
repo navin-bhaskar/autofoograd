@@ -9,6 +9,7 @@ from .nn import Module as Module
 from .nn import Parameter as Parameter
 from .nn import ReLU as ReLU
 from .nn import Sequential as Sequential
+from .nn import cross_entropy as cross_entropy
 from .tensor import Tensor as Tensor
 from .tensor import unbroadcast as unbroadcast
 from .value import Value as Value

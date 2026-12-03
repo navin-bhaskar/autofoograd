@@ -106,3 +106,21 @@ class Sequential(Module):
             out.append(repr(layer))
 
         return f"Sequential({'->'.join(out)})"
+
+
+def cross_entropy(logits: Tensor, targets: np.ndarray) -> Tensor:
+    """Mean softmax cross-entropy. logits (N,C), targets int (N,)"""
+    if logits.data.ndim != 2:
+        raise ValueError(f"logits should have shape (N,C), got {logits.shape}")
+    n, c = logits.shape
+    if targets.shape != (n,):
+        raise ValueError(f"target should have shape ({n},)")
+    if targets.min() < 0 or targets.max() >= c:
+        raise ValueError(f"targets must be in [0, {c}), got {targets}")
+    onehot = np.zeros((n, c))
+    onehot[np.arange(n), targets] = 1
+    row_max = logits.data.max(axis=1, keepdims=True)
+    shifted = logits - row_max
+    log_probs = shifted - shifted.exp().sum(axis=1, keepdims=True).log()
+    loss = -(onehot * log_probs).sum(axis=1).mean()
+    return loss

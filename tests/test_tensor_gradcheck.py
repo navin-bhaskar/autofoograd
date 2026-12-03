@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from foograd.gradcheck import tensor_gradcheck, tensor_numerical_grads
-from foograd.nn import Linear, ReLU, Sequential
+from foograd.nn import Linear, ReLU, Sequential, cross_entropy
 from foograd.tensor import Tensor
 
 
@@ -251,3 +251,10 @@ def test_gradcheck_sequential():
     b2 = rng.uniform(-2, 2.5, (2,))
 
     assert tensor_gradcheck(func, [x, w1, b1, w2, b2])
+
+
+def test_gradcheck_cross_entropy():
+    rng = np.random.default_rng(0)
+    x = rng.uniform(-2, 2, (4, 3))
+    t = np.array([0, 2, 1, 2])
+    assert tensor_gradcheck(lambda xs: cross_entropy(xs[0], t), [x])

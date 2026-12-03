@@ -3,7 +3,7 @@ from unittest.mock import patch
 import numpy as np
 import pytest
 
-from foograd import Linear, Module, Parameter, ReLU, Sequential, Tensor
+from foograd import Linear, Module, Parameter, ReLU, Sequential, Tensor, cross_entropy
 
 
 class Leaf(Module):
@@ -259,3 +259,71 @@ def test_sequential_repr():
         == "Sequential(Linear(in_features=3, out_features=4)"
         + "->ReLU()->Linear(in_features=4, out_features=2))"
     )
+
+
+def test_cross_entropy_uniform_logits():
+    logits = np.zeros((4, 3))  # 4 samples, 3 classes
+    targets = np.array([0, 1, 2, 1])
+    loss = cross_entropy(Tensor(logits), targets)
+    # Since logits are uniform, the loss should be -log(1/3) = log(3)
+    expected_loss = np.log(3)
+    assert np.isclose(loss.data, expected_loss, rtol=1e-5)
+
+
+def test_cross_entropy_returns_scalar_tensor():
+    logits = np.array([[2.0, 1.0], [0.5, 1.5]])
+    targets = np.array([0, 1])
+    loss = cross_entropy(Tensor(logits), targets)
+    assert isinstance(loss, Tensor)
+    assert loss.shape == ()  # scalar tensor
+
+
+def test_cross_entropy_huge_logits_stable():
+    # Test that cross_entropy is numerically stable with large logits
+    logits = np.array([[0, -1000, -2000], [0, 800, 0], [1000, 800, 0]])
+    targets = np.array([0, 1, 2])
+    logits_tensor = Tensor(logits)
+    loss = cross_entropy(logits_tensor, targets)
+
+    assert loss.data == pytest.approx(1000 / 3)
+    loss.backward()
+    expected_grad = np.array([[0, 0, 0], [0, 0, 0], [1 / 3, 0, -1 / 3]])
+    np.testing.assert_allclose(logits_tensor.grad, expected_grad, atol=1e-12)
+
+
+def test_cross_entropy_grad_matches_formula():
+    # Test that the gradient of cross_entropy matches the expected formula
+    logits = np.array([[2.0, 1.0], [0.5, 1.5]])
+    targets = np.array([0, 1])
+    logits_tensor = Tensor(logits)
+    loss = cross_entropy(logits_tensor, targets)
+    loss.backward()
+
+    # Compute expected gradient manually
+    softmax = np.exp(logits) / np.sum(np.exp(logits), axis=1, keepdims=True)
+    expected_grad = softmax.copy()
+    expected_grad[np.arange(len(targets)), targets] -= 1
+    expected_grad /= len(targets)
+
+    np.testing.assert_allclose(logits_tensor.grad, expected_grad, rtol=1e-5)
+
+
+def test_cross_entropy_bad_shapes_raise():
+    rng = np.random.default_rng(0)
+    logits = Tensor(rng.uniform(-1, 1, (4, 3, 4)))
+    targets = np.array([0, 1, 2])
+
+    with pytest.raises(ValueError):
+        cross_entropy(logits, targets)
+
+    logits = Tensor(rng.uniform(-1, 1, (4, 3)))
+    targets = np.array([0, 1, 2, 3])
+
+    with pytest.raises(ValueError):
+        cross_entropy(logits, targets)
+
+    with pytest.raises(ValueError):
+        cross_entropy(logits, np.array([0, 1, 2]))  # wrong length
+
+    with pytest.raises(ValueError):
+        cross_entropy(logits, np.array([0, -1, 1, 2]))  # negative wraps silently
