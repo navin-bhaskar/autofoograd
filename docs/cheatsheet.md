@@ -295,3 +295,42 @@ Example: softmax `[0.66, 0.24, 0.10]`, target 0, gives the row gradient `[-0.34,
 - `assert_allclose` defaults to `atol=0`, so `4.6e-88` vs `0` fails. Pass a small `atol` when the expected value is exactly 0.
 - Each `pytest.raises` case should hit a **different** check. Two wrong-length cases leave the range check untested, and vice versa.
 - Square inputs (N == C) can hide axis mix-ups. Prefer shapes like `(5, 4)`.
+
+---
+
+## 14. Training loop (SGD)
+
+```python
+for step in range(steps):
+    loss = cross_entropy(model(x), y)   # forward
+    model.zero_grad()                   # clear the previous step's grads
+    loss.backward()                     # fresh p.grad for every parameter
+    for p in model.parameters():
+        p.data -= lr * p.grad           # step downhill
+```
+
+- `p.grad` points **uphill** on the loss, so subtract it. `lr` (learning rate) is the step size.
+- Update through **`p.data -=`**, not `p = p - lr * p.grad`:
+  - `p = ...` only rebinds the loop variable. The model's Parameter never changes, so nothing learns.
+  - `p - ...` is a Tensor op, so it builds graph. Updates belong *outside* the graph, like `row_max` in cross_entropy.
+- Starting loss: `log C` is the "pure guessing" baseline (1.10 for 3 classes). Random init can start **above** it (about 2.0), because random weights make confident guesses, and confident wrong guesses cost more.
+- Overfitting a tiny set on purpose is a pipeline sanity check. 99 parameters can easily memorize 8 points. If they can't, something is broken.
+- Loss falls fast at first, then slows: near the minimum the gradients shrink, so `lr * grad` shrinks too.
+
+### What breaking it looks like (2-layer MLP, 8 points, 300 steps)
+
+| Bug | What happens |
+|---|---|
+| no `zero_grad()` | Grads accumulate (`g1 + g2 + ...`): races down to 0.05, then overshoots to 46.7 |
+| `+=` (gradient ascent) | Loss grows **exponentially** (about 1e87). A single layer only grows linearly, because CE grads are capped at 1/N; two layers amplify each other ("exploding gradients") |
+| `lr` far too big (50) | Explodes to about 1e25, then bounces in a repeating cycle, never settling |
+| `lr` too big (5.0) | **Stalls** at 0.944: 12/16 ReLUs dead (negative for every input, gradient 0, can't recover) |
+| `lr` too small (0.001) | 2.02 -> 1.65, still sloping down: correct but slow |
+
+- **Flat vs slow:** a perfectly flat loss is broken (dead units). A slowly falling one is only short on steps or `lr`. Check the slope and the accuracy, not just the value.
+
+### Testing lessons from this step
+
+- Assert on the **final** loss: the no-`zero_grad` run reached 0.05 before blowing up.
+- Put prints **before** asserts: pytest shows captured output on failure, but only output printed before the failing line.
+- `accuracy == 1.0`, not `>= 0.9`: state what you mean (with 8 samples they're the same test anyway).
