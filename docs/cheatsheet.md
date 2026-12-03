@@ -245,3 +245,53 @@ A `Generator` is a stream: each draw advances it. One seeded `rng` shared by two
 - Check that test data actually exercises the code: a row whose hidden units are all switched off outputs `b2` whatever the weights are, so comparing it proves nothing.
 - Compare against the **same** layer objects; building new ones from a shared rng gives different weights.
 - Test `__repr__`: string bugs (stray `f`, leading separator) are invisible otherwise.
+
+---
+
+## 13. Softmax cross-entropy
+
+Logits `(N, C)`: one row per sample, one raw score per class. Targets `(N,)`: the correct class index for each row.
+
+**Pipeline:** logits -> softmax (probabilities) -> take the log-prob of the correct class -> negate -> mean over the batch.
+
+```
+softmax(z)_i     = exp(z_i) / Σ_j exp(z_j)           # each row sums to 1
+log_softmax(z)_i = z_i - log Σ_j exp(z_j)            # "logsumexp"
+loss             = mean over rows of  -log_softmax(z)[target]
+```
+
+- **One-hot** picks the target column: `onehot[np.arange(N), targets] = 1`, then `(onehot * log_probs).sum(axis=1)` gives one number per row, shape `(N,)` (not `(C,)`).
+- Uniform logits give a loss of `log C`. That's the "random guessing" baseline, e.g. `log 10 ≈ 2.30` for MNIST.
+- Certain and right gives a loss of about 0. Certain and wrong gives roughly `max logit - target logit`, which is large but finite.
+
+### Why the max-shift (numerical stability)
+
+- Naive: `exp(1000) = inf`, so `inf / inf = nan`, and one NaN poisons the loss and every gradient.
+- The fix is to subtract each row's max first. The largest value is then `exp(0) = 1`, so nothing can overflow.
+- It's safe because the shift cancels exactly:
+  `(z_i - c) - log Σ exp(z_j - c) = (z_i - c) - (log Σ exp(z_j) - c) = z_i - log Σ exp(z_j)`
+- The output doesn't depend on `c`, so `d loss / d c = 0`. Using `logits.data.max(...)` as a constant (outside the graph) therefore loses nothing.
+
+### The gradient: predicted minus true
+
+For one row with target `t`: `loss = -z_t + log Σ exp(z_j)`
+
+- `d/dz_i (-z_t)` is -1 at the target and 0 elsewhere, which gives `-onehot`.
+- `d/dz_i log Σ exp(z_j)` is `exp(z_i) / Σ exp(z_j)`, which gives `softmax`.
+- With the mean over N rows: **`d loss / d logits = (softmax - onehot) / N`**
+
+Example: softmax `[0.66, 0.24, 0.10]`, target 0, gives the row gradient `[-0.34, 0.24, 0.10]`. Gradient descent raises the correct class and lowers each wrong class in proportion to the probability it took.
+
+### Implementation gotchas
+
+- Use Tensor methods (`.exp()`, `.log()`), not `np.exp` / `np.log`, which raise a TypeError on a Tensor.
+- Never route the loss through `.data` and back into a new `Tensor(...)`: that cuts the graph and the gradients come out 0.
+- Validate target **values**, not just shape: `3` with C=3 raises an IndexError, and `-1` **silently** wraps to the last class.
+
+### Testing lessons from this step
+
+- A "huge logits" test should check the gradients too. A finite loss can still come with NaN gradients.
+- Choose huge-logit targets that are **wrong**, so the loss isn't trivially 0. Hand-compute the result: `max - target logit` per row.
+- `assert_allclose` defaults to `atol=0`, so `4.6e-88` vs `0` fails. Pass a small `atol` when the expected value is exactly 0.
+- Each `pytest.raises` case should hit a **different** check. Two wrong-length cases leave the range check untested, and vice versa.
+- Square inputs (N == C) can hide axis mix-ups. Prefer shapes like `(5, 4)`.
